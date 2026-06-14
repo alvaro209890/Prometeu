@@ -3,7 +3,7 @@
  *
  * Barra de controles do chat com dois seletores:
  *  1. Modelo — Flash (rápido/gratuito) ou Pro (mais poderoso)
- *  2. Raciocínio — Desativado | Mínimo | Alto | Máximo
+ *  2. Raciocínio — Desativado | Mínimo | Médio | Alto | Máximo
  *
  * Quando raciocínio está ativo a API DeepSeek usa "thinking mode":
  * o modelo pensa internamente antes de responder (respostas mais lentas,
@@ -22,7 +22,7 @@ import { Zap, Sparkles, BrainCircuit } from "lucide-react";
 // ── Tipos exportados para uso em ChatInterface ────────────────────────────────
 
 export type ModelId = "deepseek-v4-flash" | "deepseek-v4-pro";
-export type ReasoningLevel = "off" | "low" | "high" | "max";
+export type ReasoningLevel = "off" | "low" | "medium" | "high" | "max";
 
 // ── Configurações estáticas dos seletores ─────────────────────────────────────
 
@@ -44,6 +44,7 @@ const MODELS: { id: ModelId; label: string; icon: React.ReactNode; hint: string 
 const REASONING_LEVELS: { id: ReasoningLevel; label: string; apiValue: string | null }[] = [
   { id: "off",  label: "Desativado", apiValue: null    },
   { id: "low",  label: "Mínimo",     apiValue: "low"   },
+  { id: "medium", label: "Médio",    apiValue: "medio" },
   { id: "high", label: "Alto",       apiValue: "high"  },
   { id: "max",  label: "Máximo",     apiValue: "max"   },
 ];
@@ -106,6 +107,8 @@ export function ModelControls({ model, onModelChange, reasoning, onReasoningChan
               : idx === 1
                 ? "bg-sky-700 text-sky-100"
                 : idx === 2
+                  ? "bg-violet-700 text-violet-100"
+                  : idx === 3
                   ? "bg-violet-600 text-white"
                   : "bg-amber-500 text-zinc-900 font-semibold";
 

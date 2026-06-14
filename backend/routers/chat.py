@@ -13,7 +13,7 @@ Formato do body em POST /api/chat:
       {"role": "user",      "content": "Me fale sobre você."}
     ],
     "model":         "deepseek-v4-flash" | "deepseek-v4-pro"   (opcional)
-    "reasoning":     null | "low" | "high" | "max"             (opcional)
+    "reasoning":     null | "low" | "medium" | "medio" | "high" | "max" (opcional)
     "system_prompt": "..."                                      (opcional)
   }
 

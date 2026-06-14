@@ -2,7 +2,7 @@
  * ChatInterface.tsx
  *
  * Componente principal do chat. Responsabilidades:
- *  - Estado de modelo (Flash/Pro) e raciocínio (off/low/high/max)
+ *  - Estado de modelo (Flash/Pro) e raciocínio (off/low/medium/high/max)
  *  - Histórico de mensagens em memória
  *  - Envio via POST /api/chat com streaming SSE
  *  - Atualização token a token na UI durante geração
@@ -50,8 +50,8 @@ function newId() {
 
 export function ChatInterface() {
   // Configurações de IA
-  const [model, setModel] = useState<ModelId>("deepseek-v4-flash");
-  const [reasoning, setReasoning] = useState<ReasoningLevel>("off");
+  const [model, setModel] = useState<ModelId>("deepseek-v4-pro");
+  const [reasoning, setReasoning] = useState<ReasoningLevel>("medium");
 
   // Estado do chat
   const [messages, setMessages] = useState<ChatMessageData[]>([]);

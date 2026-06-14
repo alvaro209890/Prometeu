@@ -36,9 +36,9 @@ backend/
 | Variável         | Padrão                    | Descrição                          |
 |------------------|---------------------------|------------------------------------|
 | DEEPSEEK_API_KEY | (obrigatório)             | Chave da API DeepSeek              |
-| DEEPSEEK_MODEL   | `deepseek-v4-flash`       | Modelo padrão do chat              |
-| LLM_TEMPERATURE  | `0.7`                     | Temperatura (0=preciso, 1=criativo)|
-| LLM_MAX_TOKENS   | `2048`                    | Máximo de tokens na resposta       |
+| DEEPSEEK_MODEL   | `deepseek-v4-pro`         | Modelo padrão do chat de alta qualidade |
+| LLM_TEMPERATURE  | `0.35`                    | Temperatura (0=preciso, 1=criativo)|
+| LLM_MAX_TOKENS   | `4096`                    | Máximo de tokens na resposta       |
 | SYSTEM_PROMPT    | (assistente genérico)     | Personalidade base da IA           |
 | MY_NAME          | `Álvaro`                  | Identidade principal nas conversas |
 | SENDER_ALIASES   | `Álvaro,Você`             | Remetentes tratados como o usuário |
@@ -50,8 +50,8 @@ backend/
 ## Ingestão e perfil
 
 O projeto não roda modelos de IA neste PC para criar embeddings. A memória local
-é indexada com BM25 lexical e o enriquecimento opcional do perfil usa DeepSeek
-API.
+é indexada com BM25 lexical, reranking por evidência e o enriquecimento opcional
+do perfil usa DeepSeek API.
 
 ```bash
 cd backend
@@ -67,6 +67,17 @@ cd backend
 ```
 
 `backend/data/` contém dados pessoais e não deve ser commitado.
+
+## Uso de memória no chat
+
+Antes de chamar DeepSeek, o backend:
+
+- classifica a intenção da pergunta;
+- libera apenas categorias compatíveis com essa intenção;
+- bloqueia contexto íntimo em perguntas profissionais;
+- expande a consulta com tópicos do perfil local;
+- ranqueia chunks por BM25, tópicos, autoria, recência e diversidade;
+- injeta perfil, memórias e política aplicada no system prompt.
 
 ## Como o streaming funciona
 

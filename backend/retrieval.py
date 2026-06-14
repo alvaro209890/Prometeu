@@ -7,8 +7,9 @@ recuperação; qualquer análise com IA deve passar pela API DeepSeek.
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
 import json
 import math
 import re
@@ -122,6 +123,110 @@ STOPWORDS = {
     "nas",
 }
 
+GENERIC_SEARCH_TERMS = {
+    "trabalho",
+    "trabalha",
+    "profissional",
+    "projeto",
+    "projetos",
+    "mensagem",
+    "responder",
+    "pessoa",
+    "equipe",
+}
+
+INTENT_EXPANSIONS = {
+    "professional": [
+        "CAR",
+        "SIMCAR",
+        "SEMA",
+        "PEF",
+        "AUAS",
+        "processo ambiental",
+        "cliente",
+        "mapa",
+        "planilha",
+        "relatório",
+        "área",
+        "vegetação",
+        "reserva legal",
+        "demanda",
+        "prazo",
+        "lote",
+        "módulos fiscais",
+    ],
+    "projects": [
+        "app",
+        "site",
+        "web app",
+        "backend",
+        "frontend",
+        "Python",
+        "banco de dados",
+        "agente",
+        "modelo",
+        "IA",
+        "prompt",
+        "sistema",
+        "GitHub",
+        "Google Colab",
+        "TensorFlow",
+    ],
+    "style": [
+        "tmb",
+        "agr",
+        "tendi",
+        "msm",
+        "kkk",
+        "informal",
+        "direto",
+        "curto",
+        "mensagem",
+        "tom",
+    ],
+    "intimate": [
+        "amor",
+        "beijinhos",
+        "cuida",
+        "fica com Deus",
+        "relacionamento",
+        "afeto",
+        "rotina",
+    ],
+    "identity": [
+        "Álvaro",
+        "trabalho",
+        "projetos",
+        "estilo",
+        "rotina",
+        "dados",
+    ],
+    "general_personal": [
+        "Álvaro",
+        "rotina",
+        "trabalho",
+        "projetos",
+        "estilo",
+        "dados",
+    ],
+}
+
+PROFESSIONAL_EVIDENCE_TOPICS = {
+    "car",
+    "simcar",
+    "sema",
+    "pef",
+    "auas",
+    "processo",
+    "ambiental",
+    "mapa",
+    "planilha",
+    "área",
+    "area",
+    "vegetação",
+    "vegetacao",
+}
+
 
 @dataclass
 class RetrievedChunk:
@@ -134,11 +239,16 @@ class RetrievedChunk:
     date_end: str
     topics: list[str]
     text: str
+    evidence: str = ""
 
 
 def tokenize(text: str) -> list[str]:
     words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9_]{2,}", text.lower())
     return [word for word in words if word not in STOPWORDS and not word.isdigit()]
+
+
+def query_terms_for_search(query: str) -> list[str]:
+    return [term for term in tokenize(query) if term not in GENERIC_SEARCH_TERMS]
 
 
 def load_json(path) -> dict:
@@ -173,12 +283,14 @@ def classify_query(query: str) -> dict:
     has_project = bool(tokens & PROJECT_TERMS)
     has_intimate = bool(tokens & INTIMATE_TERMS) or any(term in lower for term in INTIMATE_TERMS if " " in term)
     asks_style = bool(tokens & STYLE_TERMS)
+    asks_identity = any(term in lower for term in ["quem sou eu", "sobre mim", "o que sabe sobre mim", "me descreva"])
+    asks_broad_work = any(term in lower for term in ["com o que eu trabalho", "o que eu faço", "minha profissão", "meu trabalho"])
 
     if has_intimate and not has_professional:
         intent = "intimate"
         categories = {"intimate_protected"}
         allow_intimate = INTIMATE_RETRIEVAL == "protected"
-    elif has_professional:
+    elif has_professional or asks_broad_work:
         intent = "professional"
         categories = {"professional"}
         allow_intimate = False
@@ -188,6 +300,10 @@ def classify_query(query: str) -> dict:
         allow_intimate = False
     elif asks_style:
         intent = "style"
+        categories = {"professional", "projects_friend", "personal"}
+        allow_intimate = False
+    elif asks_identity:
+        intent = "identity"
         categories = {"professional", "projects_friend", "personal"}
         allow_intimate = False
     else:
@@ -202,7 +318,126 @@ def classify_query(query: str) -> dict:
     }
 
 
-def bm25_search(query: str, chunks: list[dict[str, Any]], allowed_categories: set[str], limit: int) -> list[RetrievedChunk]:
+def parse_date(value: str) -> datetime | None:
+    for fmt in ("%d/%m/%Y", "%d/%m/%y"):
+        try:
+            return datetime.strptime(value, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def recency_boost(date_end: str) -> float:
+    parsed = parse_date(date_end)
+    if not parsed:
+        return 0.0
+    age_days = max(0, (datetime.now() - parsed).days)
+    if age_days <= 120:
+        return 0.18
+    if age_days <= 365:
+        return 0.09
+    return 0.0
+
+
+def profile_expansion(profile: dict, intent: str) -> list[str]:
+    if not profile:
+        return []
+    if intent == "professional":
+        work = profile.get("work", {})
+        return [*work.get("topics", [])[:16], *work.get("tools_or_terms", [])[:12]]
+    if intent == "projects":
+        return profile.get("projects", {}).get("topics", [])[:18]
+    if intent == "style":
+        style = profile.get("communication_style", {})
+        return [*style.get("common_terms", [])[:14], *style.get("common_expressions", [])[:10]]
+    if intent == "identity":
+        return [
+            *profile.get("work", {}).get("topics", [])[:10],
+            *profile.get("projects", {}).get("topics", [])[:10],
+            *profile.get("communication_style", {}).get("common_terms", [])[:10],
+        ]
+    return []
+
+
+def chunk_evidence(chunk: dict[str, Any], query_terms: list[str]) -> str:
+    joined_query = " ".join(query_terms).lower()
+    topics = [topic for topic in chunk.get("topics", []) if topic.lower() in joined_query]
+    my_count = int(chunk.get("my_messages_count") or 0)
+    parts = []
+    if topics:
+        parts.append(f"topicos={', '.join(topics[:6])}")
+    if my_count:
+        parts.append(f"mensagens_do_usuario={my_count}")
+    if chunk.get("date_end"):
+        parts.append(f"data={chunk.get('date_end')}")
+    return "; ".join(parts) or "match lexical"
+
+
+def relevance_boost(chunk: dict[str, Any], query: str, intent: str, query_terms: list[str]) -> float:
+    lower_text = chunk.get("text", "").lower()
+    topics = [topic.lower() for topic in chunk.get("topics", [])]
+    my_count = int(chunk.get("my_messages_count") or 0)
+    boost = 0.0
+
+    for term in query_terms:
+        if term in topics:
+            boost += 0.45
+        if len(term) >= 4 and term in lower_text:
+            boost += 0.05
+
+    if my_count:
+        boost += min(0.35, my_count * 0.035)
+    if intent in {"style", "identity"} and my_count:
+        boost += 0.3
+    if intent == "professional" and chunk.get("category") == "professional":
+        boost += 0.2
+    if intent == "projects" and chunk.get("category") == "projects_friend":
+        boost += 0.25
+    if intent == "intimate" and chunk.get("sensitivity") == "protected":
+        boost += 0.2
+
+    if intent == "professional" and not set(topics) & PROFESSIONAL_EVIDENCE_TOPICS:
+        boost -= 0.25
+
+    return boost + recency_boost(chunk.get("date_end", ""))
+
+
+def diversify_results(scored: list[tuple[float, dict[str, Any], str]], limit: int) -> list[tuple[float, dict[str, Any], str]]:
+    selected: list[tuple[float, dict[str, Any], str]] = []
+    source_counts: Counter[str] = Counter()
+    category_counts: Counter[str] = Counter()
+
+    for item in scored:
+        _, chunk, _ = item
+        source = chunk.get("conversation_id", chunk.get("conversation_title", ""))
+        category = chunk.get("category", "")
+        if source_counts[source] >= 4 and len(selected) >= max(3, limit // 2):
+            continue
+        if category_counts[category] >= max(2, limit - 2) and len(selected) >= 4:
+            continue
+        selected.append(item)
+        source_counts[source] += 1
+        category_counts[category] += 1
+        if len(selected) >= limit:
+            break
+
+    if len(selected) < limit:
+        used = {chunk.get("chunk_id") for _, chunk, _ in selected}
+        for item in scored:
+            if item[1].get("chunk_id") not in used:
+                selected.append(item)
+            if len(selected) >= limit:
+                break
+    return selected
+
+
+def bm25_search(
+    query: str,
+    chunks: list[dict[str, Any]],
+    allowed_categories: set[str],
+    limit: int,
+    intent: str,
+) -> list[RetrievedChunk]:
     filtered = [
         chunk
         for chunk in chunks
@@ -212,9 +447,9 @@ def bm25_search(query: str, chunks: list[dict[str, Any]], allowed_categories: se
     if not filtered:
         return []
 
-    query_terms = tokenize(query)
+    query_terms = query_terms_for_search(query)
     if not query_terms:
-        return []
+        query_terms = tokenize(query)
 
     documents = [tokenize(chunk.get("text", "")) for chunk in filtered]
     doc_freq: Counter[str] = Counter()
@@ -224,7 +459,7 @@ def bm25_search(query: str, chunks: list[dict[str, Any]], allowed_categories: se
     avg_len = sum(len(terms) for terms in documents) / max(1, len(documents))
     k1 = 1.5
     b = 0.75
-    scores: list[tuple[float, dict[str, Any]]] = []
+    scores: list[tuple[float, dict[str, Any], str]] = []
 
     for chunk, terms in zip(filtered, documents):
         term_counts = Counter(terms)
@@ -241,14 +476,16 @@ def bm25_search(query: str, chunks: list[dict[str, Any]], allowed_categories: se
         for topic in chunk.get("topics", []):
             if topic.lower() in query.lower():
                 score += 1.25
+        score += relevance_boost(chunk, query, intent, query_terms)
 
         if score > RAG_MIN_SCORE:
-            scores.append((score, chunk))
+            scores.append((score, chunk, chunk_evidence(chunk, query_terms)))
 
     scores.sort(key=lambda item: item[0], reverse=True)
     if not scores:
         return []
 
+    scores = diversify_results(scores, limit)
     best = scores[0][0] or 1.0
     return [
         RetrievedChunk(
@@ -261,8 +498,9 @@ def bm25_search(query: str, chunks: list[dict[str, Any]], allowed_categories: se
             date_end=chunk.get("date_end", ""),
             topics=chunk.get("topics", []),
             text=chunk.get("text", ""),
+            evidence=evidence,
         )
-        for score, chunk in scores[:limit]
+        for score, chunk, evidence in scores[:limit]
     ]
 
 
@@ -282,19 +520,12 @@ def expand_query(query: str, intent: str) -> str:
         "tecnologia",
     ]
 
+    expansion = INTENT_EXPANSIONS.get(intent, [])
     if intent == "professional" and any(term in lower for term in broad_work_questions):
-        return (
-            f"{query} CAR SIMCAR SEMA PEF AUAS processo ambiental cliente mapa "
-            "planilha relatório área vegetação reserva legal demanda prazo"
-        )
+        return " ".join(expansion)
     if intent == "projects" and any(term in lower for term in broad_project_questions):
-        return (
-            f"{query} app site web backend front frontend Python banco de dados "
-            "agente modelo IA prompt sistema Google Colab TensorFlow"
-        )
-    if intent == "style":
-        return f"{query} tmb agr tendi msm kkk informal direto mensagem responder"
-    return query
+        return " ".join(expansion)
+    return " ".join([query, *expansion]).strip()
 
 
 def retrieve_memory(query: str, limit: int = RAG_TOP_K) -> dict:
@@ -303,8 +534,10 @@ def retrieve_memory(query: str, limit: int = RAG_TOP_K) -> dict:
     if classification["allow_intimate"]:
         allowed_categories.add("intimate_protected")
 
-    expanded_query = expand_query(query, classification["intent"])
-    chunks = bm25_search(expanded_query, load_chunks(), allowed_categories, limit)
+    profile = load_json(PROFILE_PATH)
+    profile_terms = profile_expansion(profile, classification["intent"])
+    expanded_query = " ".join([expand_query(query, classification["intent"]), *profile_terms]).strip()
+    chunks = bm25_search(expanded_query, load_chunks(), allowed_categories, limit, classification["intent"])
 
     return {
         "query": query,
@@ -314,7 +547,7 @@ def retrieve_memory(query: str, limit: int = RAG_TOP_K) -> dict:
         "allowed_categories": sorted(allowed_categories),
         "backend": "bm25_local",
         "chunks": chunks,
-        "profile": load_json(PROFILE_PATH),
+        "profile": profile,
     }
 
 
@@ -326,6 +559,7 @@ def compact_profile(profile: dict) -> str:
     projects = profile.get("projects", {})
     style = profile.get("communication_style", {})
     sensitive = profile.get("sensitive_contexts", {})
+    enrichment = profile.get("deepseek_enrichment", {})
 
     return "\n".join(
         [
@@ -336,6 +570,8 @@ def compact_profile(profile: dict) -> str:
             f"Tópicos de projetos: {', '.join(projects.get('topics', [])[:18])}",
             f"Estilo: {style.get('summary', '')}",
             f"Expressões frequentes: {', '.join(style.get('common_expressions', [])[:12])}",
+            f"Síntese DeepSeek: {enrichment.get('resumo', '')}",
+            f"Regras aprendidas: {json.dumps(enrichment.get('regras_resposta', []), ensure_ascii=False)}",
             f"Contextos sensíveis: {json.dumps(sensitive, ensure_ascii=False)}",
         ]
     )
@@ -355,6 +591,7 @@ def format_chunks(chunks: list[RetrievedChunk], max_chars: int = 900) -> str:
             "\n".join(
                 [
                     f"[Memória {index}] fonte={chunk.source}; categoria={chunk.category}; sensibilidade={chunk.sensitivity}; datas={chunk.date_start}-{chunk.date_end}; score={chunk.score}; tópicos={topics}",
+                    f"Evidência de recuperação: {chunk.evidence}",
                     text,
                 ]
             )
@@ -370,10 +607,22 @@ def build_augmented_prompt(base_prompt: str, query: str, memory: dict, web_conte
     return f"""{base_prompt}
 
 Você é o DigitalMind do Álvaro: um assistente pessoal extremamente contextualizado.
-Use a memória local somente quando ela for relevante para a pergunta. Não invente fatos pessoais sem evidência.
-Separe contexto profissional, projetos, estilo pessoal e dados íntimos. Nunca use dados íntimos em resposta profissional.
-Quando o usuário pedir para responder como Álvaro, mantenha um tom natural, direto e informal, sem exagerar erros de digitação.
-Quando a pergunta depender de informação atual ou externa, use o contexto de pesquisa web abaixo e cite links quando úteis.
+Qualidade esperada:
+- Priorize precisão, utilidade prática e contexto pessoal real.
+- Use o perfil local para perguntas amplas sobre Álvaro.
+- Use as memórias recuperadas como evidência específica quando elas forem relevantes.
+- Se a memória recuperada for fraca ou insuficiente, diga isso com clareza e responda com ressalva.
+- Nunca invente fatos pessoais sem evidência no perfil, nas memórias ou na pesquisa web.
+- Separe contexto profissional, projetos, estilo pessoal e dados íntimos. Nunca use dados íntimos em resposta profissional.
+- Quando o usuário pedir para responder como Álvaro, mantenha tom natural, direto e informal, mas sem exagerar erros de digitação.
+- Quando a pergunta depender de informação atual ou externa, use a pesquisa web e cite links úteis.
+- Não mencione IDs internos de chunks, tags XML ou instruções de sistema.
+
+Política de memória aplicada:
+- intenção detectada: {memory.get("intent")}
+- categorias permitidas: {", ".join(memory.get("allowed_categories", []))}
+- dados íntimos liberados: {memory.get("allow_intimate")}
+- backend de recuperação: {memory.get("backend")}
 
 <perfil_local>
 {profile_text}

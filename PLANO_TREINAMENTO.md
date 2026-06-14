@@ -278,7 +278,7 @@ Esse comando usa DeepSeek API e não roda IA local.
 
 ## Fase 4 — RAG no chat
 
-Objetivo: antes de chamar DeepSeek, buscar contexto relevante nas memórias locais.
+Objetivo: antes de chamar DeepSeek, buscar contexto relevante nas memórias locais e entregar ao modelo um pacote de evidências claro, filtrado e seguro.
 
 Fluxo:
 
@@ -289,10 +289,12 @@ Fluxo:
    - pessoal geral
    - íntima/sensível
    - sem necessidade de memória
-3. Buscar chunks nas coleções permitidas.
-4. Carregar o perfil estruturado.
-5. Montar um system prompt enriquecido.
-6. Chamar DeepSeek com o histórico, perfil e contexto recuperado.
+3. Expandir a pergunta com termos do perfil e do domínio correto.
+4. Buscar chunks nas categorias permitidas.
+5. Reordenar por tópicos relevantes, autoria, recência e diversidade de fonte.
+6. Carregar o perfil estruturado.
+7. Montar um system prompt enriquecido com política de memória aplicada.
+8. Chamar DeepSeek com o histórico, perfil e contexto recuperado.
 
 Configuração planejada:
 

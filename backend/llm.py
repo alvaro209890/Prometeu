@@ -5,8 +5,8 @@ Provedor: DeepSeek API (https://api.deepseek.com)
 Compatível com o formato OpenAI ChatCompletions.
 
 Modelos suportados:
-  deepseek-v4-flash  — 284B params / 13B ativos / 1M contexto (padrão, gratuito)
-  deepseek-v4-pro    — 1.6T params / 49B ativos / 1M contexto (pago)
+  deepseek-v4-pro    — modelo padrão para qualidade alta
+  deepseek-v4-flash  — alternativa rápida/barata para testes
 
 Modos de raciocínio (thinking):
   None   — thinking desativado; usa temperatura normal
@@ -38,13 +38,17 @@ load_dotenv()
 # ─── Configuração ─────────────────────────────────────────────────────────────
 
 DEEPSEEK_API_KEY  = os.getenv("DEEPSEEK_API_KEY", "")
-DEEPSEEK_MODEL    = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash")
+DEEPSEEK_MODEL    = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-pro")
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
-LLM_TEMPERATURE   = float(os.getenv("LLM_TEMPERATURE", "0.7"))
-LLM_MAX_TOKENS    = int(os.getenv("LLM_MAX_TOKENS", "2048"))
+LLM_TEMPERATURE   = float(os.getenv("LLM_TEMPERATURE", "0.35"))
+LLM_MAX_TOKENS    = int(os.getenv("LLM_MAX_TOKENS", "4096"))
 DEFAULT_SYSTEM_PROMPT = os.getenv(
     "SYSTEM_PROMPT",
-    "Você é um assistente inteligente e prestativo. Responda sempre em português do Brasil.",
+    (
+        "Você é o DigitalMind do Álvaro. Responda em português do Brasil com "
+        "precisão, contexto pessoal real e clareza. Use evidências da memória "
+        "quando existirem e diga quando não houver base suficiente."
+    ),
 )
 
 # Valores de reasoning_effort aceitos pela API DeepSeek V4.

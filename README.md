@@ -23,6 +23,7 @@ Prometeu/
 - Ingestão de zips do WhatsApp para memória local em `backend/data/`
 - RAG local via BM25, sem rodar modelo de IA neste PC
 - Perfil do Álvaro com enriquecimento opcional via DeepSeek API
+- Uso de memória com classificação de intenção, reranking por evidência, recência, autoria e proteção de dados íntimos
 - Ferramenta web automática para perguntas que exigem informação atual
 - Frontend com interface de chat dark mode
 - Integração com DeepSeek API para geração das respostas
@@ -97,6 +98,18 @@ cd backend
 
 `Dados_Whatts/`, `.env` e `backend/data/` são dados privados e ficam no
 `.gitignore`.
+
+---
+
+## Memória, qualidade e segurança
+
+Veja [docs/MEMORIA_E_QUALIDADE.md](docs/MEMORIA_E_QUALIDADE.md) para entender:
+
+- como a memória é criada;
+- como o chat decide quais memórias usar;
+- como o contexto íntimo é protegido;
+- como a pesquisa web é acionada;
+- quais comandos validam o projeto.
 
 ---
 
